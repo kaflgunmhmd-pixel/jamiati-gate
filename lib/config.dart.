@@ -1,2 +1,2 @@
-const supabaseUrl = 'ضع الرابط هنا';
-const supabaseAnonKey = 'ضع مفتاح anon هنا';
+const supabaseUrl = 'https://xxxx.supabase.co';
+const supabaseAnonKey = 'المفتاح الطويل';

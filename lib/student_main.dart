@@ -6,7 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const supabaseUrl = 'https://vnnlqphzlmxiqozuaonn.supabase.co';
-const supabaseKey = 'ضع_المفتاح_العام_هنا'; // انسخه من lib/config.dart
+const supabaseKey = 'sb_publishable_EDE2TUaebLWh1F9SSrwqgw_Y5kYcQeO'; // انسخه من lib/config.dart
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

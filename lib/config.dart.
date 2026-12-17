@@ -1,2 +1,2 @@
 const supabaseUrl = 'https://vnnlqphzlmxiqozuaonn.supabase.co';
-sb_publishable_xmcIIOyuvzkx5AcRlEj8TQ_FFN_Jhvi
+const supabaseKey = 'sb_publishable_xxxxx';

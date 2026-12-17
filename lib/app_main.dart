@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'affairs_screen.dart';
 import 'guard_screen.dart';
 import 'student_main.dart';
 
@@ -33,6 +34,10 @@ class Home extends StatelessWidget {
           OutlinedButton(
               onPressed: () => open(const GuardScreen()),
               child: const Text('أنا البواب')),
+          const SizedBox(height: 16),
+          OutlinedButton(
+              onPressed: () => open(const AffairsScreen()),
+              child: const Text('الشؤون العلمية')),
         ]),
       ),
     );

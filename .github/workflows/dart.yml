@@ -13,8 +13,8 @@ jobs:
         with:
           channel: stable
       - run: flutter create . --platforms=android --project-name jamiati_gate
-      - run: flutter pub add supabase_flutter image_picker google_mlkit_text_recognition qr_flutter
-      - run: flutter build apk --debug --target-platform android-arm64 -t lib/student_main.dart
+      - run: flutter pub add supabase_flutter image_picker google_mlkit_text_recognition qr_flutter mobile_scanner
+      - run: flutter build apk --debug --target-platform android-arm64 -t lib/app_main.dart
       - uses: actions/upload-artifact@v4
         with:
           name: jamiati-gate-apk

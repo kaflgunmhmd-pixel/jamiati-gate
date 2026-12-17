@@ -1,10 +1,9 @@
-// ضعه في lib/student_main.dart وشغّله: flutter run -t lib/student_main.dart
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-https://supabase.com/dashboard/project/vnnlqphzlmxiqozuaonn/settings/api-keys
+
 const supabaseUrl = 'https://vnnlqphzlmxiqozuaonn.supabase.co';
 const supabaseKey = 'sb_publishable_xmcIIOyuvzkx5AcRlEj8TQ_FFN_Jhvi';
 Future<void> main() async {

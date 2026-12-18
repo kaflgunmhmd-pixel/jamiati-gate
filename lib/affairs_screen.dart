@@ -44,16 +44,27 @@ class _AffairsScreenState extends State<AffairsScreen> {
 
   Future<void> showCard(dynamic c) async {
     String? url;
+    String? face;
     if (c['photo'] != null) {
       url = await db.storage.from('cards').createSignedUrl(c['photo'], 300);
+    }
+    if (c['selfie'] != null) {
+      face = await db.storage.from('cards').createSignedUrl(c['selfie'], 300);
     }
     if (!mounted) return;
     showDialog(
         context: context,
         builder: (_) => AlertDialog(
               title: Text(c['name']),
-              content:
-                  url == null ? const Text('لا توجد صورة') : Image.network(url),
+              content: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('صورة البطاقة'),
+                  url == null ? const Text('لا توجد') : Image.network(url),
+                  const SizedBox(height: 12),
+                  const Text('الصورة الشخصية (سيلفي)'),
+                  face == null ? const Text('لا توجد') : Image.network(face),
+                ]),
+              ),
             ));
   }
 

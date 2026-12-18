@@ -19,6 +19,7 @@ class _StudentPortalState extends State<StudentPortal> {
   String message = 'صوّر وجه بطاقتك الجامعية';
   String number = '';
   File? photo;
+  File? selfie;
   Map<String, dynamic>? card;
 
   SupabaseClient get db => Supabase.instance.client;
@@ -72,9 +73,21 @@ class _StudentPortalState extends State<StudentPortal> {
     }
   }
 
+  Future<void> pickSelfie() async {
+    final shot = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 1200);
+    if (shot != null) setState(() => selfie = File(shot.path));
+  }
+
   Future<void> submit() async {
     if (name.text.trim().length < 6) {
       setState(() => message = 'اكتب اسمك كاملاً كما في البطاقة.');
+      return;
+    }
+    if (selfie == null) {
+      setState(() => message = 'التقط صورة شخصية (سيلفي) أولاً.');
       return;
     }
     setState(() => busy = true);
@@ -82,11 +95,15 @@ class _StudentPortalState extends State<StudentPortal> {
       final path = '${db.auth.currentUser!.id}/card.jpg';
       await db.storage.from('cards').upload(path, photo!,
           fileOptions: const FileOptions(upsert: true));
+      final selfiePath = '${db.auth.currentUser!.id}/selfie.jpg';
+      await db.storage.from('cards').upload(selfiePath, selfie!,
+          fileOptions: const FileOptions(upsert: true));
       await db.rpc('register_card', params: {
         'p_no': number,
         'p_name': name.text.trim(),
         'p_dept': dept.text.trim(),
         'p_photo': path,
+        'p_selfie': selfiePath,
       });
       askDetails = false;
       message = 'تم إرسال طلبك. بعد اعتماد الشؤون العلمية صوّر بطاقتك مرة أخرى ليظهر رمزك.';
@@ -122,6 +139,13 @@ class _StudentPortalState extends State<StudentPortal> {
               TextField(
                   controller: dept,
                   decoration: const InputDecoration(labelText: 'القسم')),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                  onPressed: busy ? null : pickSelfie,
+                  icon: Icon(selfie == null ? Icons.face : Icons.check_circle),
+                  label: Text(selfie == null
+                      ? 'التقاط صورة شخصية (سيلفي)'
+                      : 'تم التقاط الصورة، اضغط لإعادتها')),
               const SizedBox(height: 16),
               FilledButton(
                   onPressed: busy ? null : submit,

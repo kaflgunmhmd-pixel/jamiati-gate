@@ -36,10 +36,15 @@ class _GuardScreenState extends State<GuardScreen> {
     try {
       final data = await db
           .rpc('gate_action', params: {'p_code': value, 'p_kind': kind});
+      final info = data == null ? null : Map<String, dynamic>.from(data);
+      if (info != null && info['photo'] != null) {
+        info['photo'] =
+            await db.storage.from('cards').createSignedUrl(info['photo'], 300);
+      }
       if (!mounted) return;
       setState(() {
         code = value;
-        student = data == null ? null : Map<String, dynamic>.from(data);
+        student = info;
       });
       if (data == null) {
         say('لا يوجد طالب معتمد بهذا الرمز');

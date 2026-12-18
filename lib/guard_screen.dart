@@ -51,6 +51,25 @@ class _GuardScreenState extends State<GuardScreen> {
     }
   }
 
+  Future<void> confirmViolation(String kind) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('تأكيد المخالفة'),
+        content: Text('تسجيل مخالفة «$kind» على ${student!['name']}؟'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('تأكيد وإرسال')),
+        ],
+      ),
+    );
+    if (ok == true) await send(code, kind);
+  }
+
   Future<void> scan() async {
     var done = false;
     final value = await Navigator.push<String>(
@@ -73,7 +92,14 @@ class _GuardScreenState extends State<GuardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('البواب')),
+      appBar: AppBar(title: const Text('البواب'), actions: [
+        IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () async {
+              await db.auth.signOut();
+              setState(() => student = null);
+            }),
+      ]),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         if (!loggedIn) ...[
           TextField(
@@ -115,7 +141,7 @@ class _GuardScreenState extends State<GuardScreen> {
                 'مشاجرة', 'مخالفة خارجية', 'أخرى'
               ])
                 OutlinedButton(
-                    onPressed: () => send(code, kind), child: Text(kind)),
+                    onPressed: () => confirmViolation(kind), child: Text(kind)),
             ]),
           ],
         ],

@@ -11,19 +11,48 @@ class _AffairsScreenState extends State<AffairsScreen> {
   final email = TextEditingController();
   final password = TextEditingController();
   Map<String, dynamic>? data;
+  List<Map<String, dynamic>> transfers = [];
 
   SupabaseClient get db => Supabase.instance.client;
 
   void say(String text) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(text)));
 
+  Future<void> loadTransfers() async {
+    try {
+      final r = await db.rpc('list_transfer_requests');
+      final list = (r as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      if (mounted) setState(() => transfers = list);
+    } catch (_) {
+      // دالة النقل غير منشورة بعد: يبقى القسم فارغاً دون كسر الشاشة
+    }
+  }
+
   Future<void> load([String? action, String? id]) async {
     try {
       final result =
           await db.rpc('affairs', params: {'p_action': action, 'p_id': id});
       if (mounted) setState(() => data = Map<String, dynamic>.from(result));
+      await loadTransfers();
     } catch (e) {
       if (mounted) say('خطأ: $e');
+    }
+  }
+
+  Future<void> decide(int id, bool approve) async {
+    try {
+      final res = await db.rpc(approve ? 'approve_transfer' : 'reject_transfer',
+          params: {'p_id': id});
+      say(res == 'approved'
+          ? 'تم نقل البطاقة إلى الهاتف الجديد'
+          : res == 'rejected'
+              ? 'تم رفض الطلب'
+              : 'تعذّر التنفيذ: $res');
+      await loadTransfers();
+    } catch (e) {
+      say('خطأ: $e');
     }
   }
 
@@ -39,7 +68,10 @@ class _AffairsScreenState extends State<AffairsScreen> {
 
   Future<void> logout() async {
     await db.auth.signOut();
-    setState(() => data = null);
+    setState(() {
+      data = null;
+      transfers = [];
+    });
   }
 
   Future<void> showCard(dynamic c) async {
@@ -99,24 +131,21 @@ class _AffairsScreenState extends State<AffairsScreen> {
                   child: const Text('اعتماد')),
             ),
           const Divider(),
-          const Text('الحضور والمخالفات', style: TextStyle(fontSize: 18)),
-          for (final l in data!['logs'])
+          Text('طلبات نقل البطاقة (${transfers.length})',
+              style: const TextStyle(fontSize: 18)),
+          if (transfers.isEmpty)
+            const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('لا توجد طلبات')),
+          for (final t in transfers)
             ListTile(
-              title: Text('${l['name']} — ${l['kind']}'),
-              subtitle: Text('${l['time']}  ${l['status'] ?? ''}'),
-              trailing: l['kind'] == 'دخول' || l['status'] != null
-                  ? null
-                  : Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(
-                          icon: const Icon(Icons.check, color: Colors.green),
-                          onPressed: () => load('معتمدة', '${l['id']}')),
-                      IconButton(
-                          icon: const Icon(Icons.close, color: Colors.red),
-                          onPressed: () => load('مرفوضة', '${l['id']}')),
-                    ]),
-            ),
-        ],
-      ]),
-    );
-  }
-}
+              onTap: () => showCard({
+                'name': t['full_name'] ?? t['university_no'],
+                'photo': t['photo_path'],
+                'selfie': t['selfie_path'],
+              }),
+              title: Text('${t['full_name'] ?? ''}'),
+              subtitle: Text('${t['university_no']}  •  ${t['department'] ?? ''}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                    icon: const Icon(Icons.check, color:

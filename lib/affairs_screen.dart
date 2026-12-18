@@ -42,6 +42,21 @@ class _AffairsScreenState extends State<AffairsScreen> {
     setState(() => data = null);
   }
 
+  Future<void> showCard(dynamic c) async {
+    String? url;
+    if (c['photo'] != null) {
+      url = await db.storage.from('cards').createSignedUrl(c['photo'], 300);
+    }
+    if (!mounted) return;
+    showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+              title: Text(c['name']),
+              content:
+                  url == null ? const Text('لا توجد صورة') : Image.network(url),
+            ));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -65,8 +80,9 @@ class _AffairsScreenState extends State<AffairsScreen> {
               style: TextStyle(fontSize: 18)),
           for (final c in data!['cards'])
             ListTile(
+              onTap: () => showCard(c),
               title: Text(c['name']),
-              subtitle: Text(c['no']),
+              subtitle: Text('${c['no']}  •  ${c['dept'] ?? ''}'),
               trailing: FilledButton(
                   onPressed: () => load('card', c['no']),
                   child: const Text('اعتماد')),

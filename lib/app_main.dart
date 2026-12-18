@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'affairs_screen.dart';
 import 'guard_screen.dart';
+import 'student_card_screen.dart';
 import 'student_main.dart';
 
 Future<void> main() async {
@@ -28,7 +29,7 @@ class Home extends StatelessWidget {
       body: Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           FilledButton(
-              onPressed: () => open(const StudentCardScreen()),
+              onPressed: () => open(const StudentPortal()),
               child: const Text('أنا طالب')),
           const SizedBox(height: 16),
           OutlinedButton(

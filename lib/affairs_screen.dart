@@ -148,4 +148,32 @@ class _AffairsScreenState extends State<AffairsScreen> {
               subtitle: Text('${t['university_no']}  •  ${t['department'] ?? ''}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(
-                    icon: const Icon(Icons.check, color:
+                    icon: const Icon(Icons.check, color: Colors.green),
+                    onPressed: () => decide(t['id'] as int, true)),
+                IconButton(
+                    icon: const Icon(Icons.close, color: Colors.red),
+                    onPressed: () => decide(t['id'] as int, false)),
+              ]),
+            ),
+          const Divider(),
+          const Text('الحضور والمخالفات', style: TextStyle(fontSize: 18)),
+          for (final l in data!['logs'])
+            ListTile(
+              title: Text('${l['name']} — ${l['kind']}'),
+              subtitle: Text('${l['time']}  ${l['status'] ?? ''}'),
+              trailing: l['kind'] == 'دخول' || l['status'] != null
+                  ? null
+                  : Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                          icon: const Icon(Icons.check, color: Colors.green),
+                          onPressed: () => load('معتمدة', '${l['id']}')),
+                      IconButton(
+                          icon: const Icon(Icons.close, color: Colors.red),
+                          onPressed: () => load('مرفوضة', '${l['id']}')),
+                    ]),
+            ),
+        ],
+      ]),
+    );
+  }
+}

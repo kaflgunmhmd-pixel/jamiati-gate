@@ -4,7 +4,6 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'account_screen.dart';
 
 class StudentPortal extends StatefulWidget {
   const StudentPortal({super.key});
@@ -361,16 +360,7 @@ class _StudentPortalState extends State<StudentPortal> {
                   label: const Text('تصوير البطاقة',
                       style: TextStyle(fontSize: 16))),
             const SizedBox(height: 8),
-            // احذف هذه الكتلة (TextButton) إن لم تنشئ account_screen.dart
-            TextButton.icon(
-                onPressed: busy
-                    ? null
-                    : () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const AccountScreen())),
-                icon: const Icon(Icons.manage_accounts),
-                label: const Text('حسابي (ربط بريد / تسجيل دخول)')),
+            
           ]),
         ),
       ),

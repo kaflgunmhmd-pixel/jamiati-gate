@@ -228,7 +228,7 @@ class _StudentPortalState extends State<StudentPortal> {
     }
   }
 
-  // ===== الجزء الثاني: ابدأ لصقه من هنا =====  Widget selfieButton() {
+    Widget selfieButton() {
     return OutlinedButton.icon(
       onPressed: busy ? null : pickSelfie,
       icon: Icon(selfie == null ? Icons.face : Icons.check_circle),

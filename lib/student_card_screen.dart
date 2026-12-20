@@ -236,63 +236,8 @@ class _StudentPortalState extends State<StudentPortal> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
-  }ht: 4),
-          const Text('التقط سيلفي ثم أرسل الطلب، وستراجعه الشؤون العلمية.'),
-          const SizedBox(height: 12),
-          selfieButton(),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-              onPressed: busy ? null : sendTransfer,
-              icon: const Icon(Icons.phonelink_setup),
-              label: const Text('إرسال طلب النقل')),
-        ]),
-      ),
-    );
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final canRequestTransfer =
-        transferState == 'none' || transferState == 'rejected';
-    return Scaffold(
-      appBar: AppBar(title: const Text('بطاقتي الجامعية')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (card != null) ...[
-              cardView(),
-              const SizedBox(height: 16),
-            ],
-            statusBox(),
-            const SizedBox(height: 16),
-            if (askDetails) ...[
-              registerForm(),
-              const SizedBox(height: 16),
-            ],
-            if (canRequestTransfer) ...[
-              transferForm(),
-              const SizedBox(height: 16),
-            ],
-            if (busy)
-              const Center(child: CircularProgressIndicator())
-            else
-              FilledButton.icon(
-                  onPressed: scan,
-                  style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16)),
-                  icon: const Icon(Icons.photo_camera),
-                  label: const Text('تصوير البطاقة',
-                      style: TextStyle(fontSize: 16))),
-            const SizedBox(height: 8),
-            
-          ]),
-        ),
-      ),
-    );
-  }
-}
-  Widget selfieButton() {
+    Widget selfieButton() {
     return OutlinedButton.icon(
       onPressed: busy ? null : pickSelfie,
       icon: Icon(selfie == null ? Icons.face : Icons.check_circle),

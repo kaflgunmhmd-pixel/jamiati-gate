@@ -22,11 +22,10 @@ class _StudentPortalState extends State<StudentPortal> {
   File? photo;
   File? selfie;
   Map<String, dynamic>? card;
-
-  // none = يمكنه طلب النقل، pending = بانتظار الموافقة، rejected = مرفوض
-  String? transferState;
+  String? transferState; // none | pending | rejected
 
   SupabaseClient get db => Supabase.instance.client;
+  bool get isAnon => db.auth.currentUser?.isAnonymous ?? true;
 
   void say(String text, [String k = 'info']) {
     message = text;
@@ -59,19 +58,30 @@ class _StudentPortalState extends State<StudentPortal> {
     }
   }
 
-  // يتأكد أن الجلسة المحفوظة ما زالت صالحة على الخادم
+  // يحافظ على هوية الهاتف: لا يُنشئ حساباً جديداً إلا إذا
+  // أكد الخادم أن الحساب الحالي غير موجود
   Future<void> ensureSession() async {
     if (db.auth.currentUser != null) {
       try {
         await db.auth.getUser();
         return;
-      } catch (_) {
+      } on AuthRetryableFetchException {
+        return; // مشكلة إنترنت: أبقِ الهوية
+      } on AuthException {
         try {
           await db.auth.signOut(scope: SignOutScope.local);
         } catch (_) {}
+      } catch (_) {
+        return; // خطأ غير متعلق بالحساب: أبقِ الهوية
       }
     }
     await db.auth.signInAnonymously();
+  }
+
+  String? qrOf(Map d) {
+    final v = d['qr'] ?? d['qr_token'];
+    final s = v?.toString() ?? '';
+    return s.isEmpty ? null : s;
   }
 
   Future<String?> readNumber(String path) async {
@@ -117,11 +127,13 @@ class _StudentPortalState extends State<StudentPortal> {
           say('طلبك ينتظر اعتماد الشؤون العلمية. صوّر البطاقة بعد الاعتماد.',
               'warn');
         default:
-          if (data['qr'] == null || data['name'] == null) {
+          final qr = data is Map ? qrOf(data) : null;
+          if (qr == null || data['name'] == null) {
             say('بطاقتك غير مكتملة البيانات. راجع الشؤون العلمية.', 'warn');
           } else {
             number = found;
             card = Map<String, dynamic>.from(data);
+            card!['qr'] = qr;
             say('تم التحقق من بطاقتك', 'ok');
           }
       }
@@ -132,7 +144,6 @@ class _StudentPortalState extends State<StudentPortal> {
     }
   }
 
-  // يقرأ حالة طلب النقل لهذه البطاقة
   Future<void> loadTransferState() async {
     final r = await db.rpc('transfer_status', params: {'p_no': number});
     final st = (r is Map ? r['state'] : r).toString();
@@ -159,7 +170,6 @@ class _StudentPortalState extends State<StudentPortal> {
     if (shot != null) setState(() => selfie = File(shot.path));
   }
 
-  // إرسال طلب نقل البطاقة إلى هذا الهاتف
   Future<void> sendTransfer() async {
     if (selfie == null) {
       setState(() => say('التقط صورة شخصية (سيلفي) أولاً.', 'warn'));
@@ -176,7 +186,8 @@ class _StudentPortalState extends State<StudentPortal> {
         case 'requested':
           transferState = 'pending';
           say('تم إرسال طلب النقل. بعد موافقة الشؤون العلمية '
-              'صوّر البطاقة مرة أخرى ليظهر رمزك.', 'ok');
+              'صوّر البطاقة مرة أخرى ليظهر رمزك. '
+              'لا تمسح بيانات التطبيق قبل ذلك.', 'ok');
         case 'limited':
           say('تجاوزت الحد المسموح لطلبات النقل اليوم. '
               'حاول غداً أو راجع الشؤون العلمية.', 'warn');
@@ -225,9 +236,63 @@ class _StudentPortalState extends State<StudentPortal> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }ht: 4),
+          const Text('التقط سيلفي ثم أرسل الطلب، وستراجعه الشؤون العلمية.'),
+          const SizedBox(height: 12),
+          selfieButton(),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+              onPressed: busy ? null : sendTransfer,
+              icon: const Icon(Icons.phonelink_setup),
+              label: const Text('إرسال طلب النقل')),
+        ]),
+      ),
+    );
   }
 
-    Widget selfieButton() {
+  @override
+  Widget build(BuildContext context) {
+    final canRequestTransfer =
+        transferState == 'none' || transferState == 'rejected';
+    return Scaffold(
+      appBar: AppBar(title: const Text('بطاقتي الجامعية')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (card != null) ...[
+              cardView(),
+              const SizedBox(height: 16),
+            ],
+            statusBox(),
+            const SizedBox(height: 16),
+            if (askDetails) ...[
+              registerForm(),
+              const SizedBox(height: 16),
+            ],
+            if (canRequestTransfer) ...[
+              transferForm(),
+              const SizedBox(height: 16),
+            ],
+            if (busy)
+              const Center(child: CircularProgressIndicator())
+            else
+              FilledButton.icon(
+                  onPressed: scan,
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16)),
+                  icon: const Icon(Icons.photo_camera),
+                  label: const Text('تصوير البطاقة',
+                      style: TextStyle(fontSize: 16))),
+            const SizedBox(height: 8),
+            
+          ]),
+        ),
+      ),
+    );
+  }
+}
+  Widget selfieButton() {
     return OutlinedButton.icon(
       onPressed: busy ? null : pickSelfie,
       icon: Icon(selfie == null ? Icons.face : Icons.check_circle),
@@ -252,6 +317,35 @@ class _StudentPortalState extends State<StudentPortal> {
         Expanded(child: Text(message)),
       ]),
     );
+  }
+
+  Widget accountBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.amber),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('حسابك غير مربوط ببريد. اربطه الآن حتى لا تفقد '
+            'بطاقتك عند تغيير الهاتف أو مسح بيانات التطبيق.'),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+            onPressed: busy ? null : openAccount,
+            icon: const Icon(Icons.link),
+            label: const Text('ربط حسابي / تسجيل الدخول')),
+      ]),
+    );
+  }
+
+  Future<void> openAccount() async {
+    await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => const AccountSheet());
+    if (mounted) setState(() {});
   }
 
   Widget cardView() {
@@ -335,6 +429,10 @@ class _StudentPortalState extends State<StudentPortal> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (isAnon) ...[
+              accountBanner(),
+              const SizedBox(height: 16),
+            ],
             if (card != null) ...[
               cardView(),
               const SizedBox(height: 16),
@@ -360,9 +458,197 @@ class _StudentPortalState extends State<StudentPortal> {
                   label: const Text('تصوير البطاقة',
                       style: TextStyle(fontSize: 16))),
             const SizedBox(height: 8),
-            
+            if (!isAnon)
+              TextButton.icon(
+                  onPressed: busy ? null : openAccount,
+                  icon: const Icon(Icons.manage_accounts),
+                  label: Text(
+                      'حسابي: ${db.auth.currentUser?.email ?? ''}')),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+// ===== نافذة الحساب: ربط بريد / دخول / استعادة كلمة السر =====
+class AccountSheet extends StatefulWidget {
+  const AccountSheet({super.key});
+  @override
+  State<AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends State<AccountSheet> {
+  final email = TextEditingController();
+  final pass = TextEditingController();
+  final code = TextEditingController();
+  bool busy = false;
+  bool resetMode = false;
+  bool codeSent = false;
+  String message = '';
+
+  SupabaseClient get db => Supabase.instance.client;
+  bool get isAnon => db.auth.currentUser?.isAnonymous ?? true;
+
+  bool validEmail() {
+    if (!email.text.contains('@')) {
+      setState(() => message = 'اكتب بريداً إلكترونياً صحيحاً.');
+      return false;
+    }
+    return true;
+  }
+
+  bool valid() {
+    if (!validEmail()) return false;
+    if (pass.text.length < 6) {
+      setState(() => message = 'كلمة السر 6 أحرف على الأقل.');
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> run(Future<void> Function() job) async {
+    setState(() => busy = true);
+    try {
+      await job();
+    } catch (e) {
+      message = 'تعذّرت العملية: $e';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  // ربط الحساب الحالي (يحتفظ بالبطاقة)
+  Future<void> linkAccount() async {
+    if (!valid()) return;
+    await run(() async {
+      if (db.auth.currentUser == null) await db.auth.signInAnonymously();
+      await db.auth.updateUser(
+          UserAttributes(email: email.text.trim(), password: pass.text));
+      message = 'تم ربط حسابك. يمكنك الدخول من أي هاتف '
+          'بالبريد وكلمة السر.';
+    });
+  }
+
+  // دخول على هاتف جديد
+  Future<void> signIn() async {
+    if (!valid()) return;
+    await run(() async {
+      await db.auth.signInWithPassword(
+          email: email.text.trim(), password: pass.text);
+      message = 'تم تسجيل الدخول. أغلق النافذة وصوّر بطاقتك.';
+    });
+  }
+
+  Future<void> sendCode() async {
+    if (!validEmail()) return;
+    await run(() async {
+      await db.auth.signInWithOtp(
+          email: email.text.trim(), shouldCreateUser: false);
+      codeSent = true;
+      message = 'أرسلنا رمزاً إلى بريدك. اكتبه مع كلمة سر جديدة.';
+    });
+  }
+
+  Future<void> resetPassword() async {
+    if (code.text.trim().length < 6) {
+      setState(() => message = 'اكتب الرمز الذي وصلك على البريد.');
+      return;
+    }
+    if (pass.text.length < 6) {
+      setState(() => message = 'كلمة السر الجديدة 6 أحرف على الأقل.');
+      return;
+    }
+    await run(() async {
+      await db.auth.verifyOTP(
+          email: email.text.trim(),
+          token: code.text.trim(),
+          type: OtpType.email);
+      await db.auth.updateUser(UserAttributes(password: pass.text));
+      resetMode = false;
+      codeSent = false;
+      message = 'تم تغيير كلمة السر وتسجيل دخولك. أغلق النافذة وصوّر بطاقتك.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = db.auth.currentUser;
+    return Padding(
+      padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                user == null || isAnon
+                    ? 'حسابك غير مربوط ببريد.'
+                    : 'مربوط بالبريد: ${user.email ?? ''}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                  controller: email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration:
+                      const InputDecoration(labelText: 'البريد الإلكتروني')),
+              if (resetMode && codeSent)
+                TextField(
+                    controller: code,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'الرمز الذي وصلك على البريد')),
+              TextField(
+                  controller: pass,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                      labelText:
+                          resetMode ? 'كلمة السر الجديدة' : 'كلمة السر')),
+              const SizedBox(height: 12),
+              if (message.isNotEmpty)
+                Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              if (busy)
+                const Center(child: CircularProgressIndicator())
+              else if (resetMode) ...[
+                if (!codeSent)
+                  FilledButton(
+                      onPressed: sendCode,
+                      child: const Text('إرسال رمز إلى بريدي'))
+                else
+                  FilledButton(
+                      onPressed: resetPassword,
+                      child: const Text('تعيين كلمة السر الجديدة')),
+                TextButton(
+                    onPressed: () => setState(() {
+                          resetMode = false;
+                          codeSent = false;
+                          message = '';
+                        }),
+                    child: const Text('رجوع')),
+              ] else ...[
+                if (isAnon)
+                  FilledButton(
+                      onPressed: linkAccount,
+                      child: const Text('ربط حسابي (هاتفي الحالي)')),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                    onPressed: signIn,
+                    child: const Text('تسجيل الدخول (هاتف جديد)')),
+                TextButton(
+                    onPressed: () => setState(() {
+                          resetMode = true;
+                          message = '';
+                        }),
+                    child: const Text('نسيت كلمة السر؟')),
+              ],
+            ]),
       ),
     );
   }

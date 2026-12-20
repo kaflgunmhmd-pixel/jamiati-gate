@@ -4,6 +4,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'account_screen.dart';
 
 class StudentPortal extends StatefulWidget {
   const StudentPortal({super.key});
@@ -17,16 +18,62 @@ class _StudentPortalState extends State<StudentPortal> {
   bool busy = false;
   bool askDetails = false;
   String message = 'صوّر وجه بطاقتك الجامعية';
+  String kind = 'info'; // info | ok | warn | error
   String number = '';
   File? photo;
   File? selfie;
   Map<String, dynamic>? card;
 
-  // حالة طلب النقل: null = لا يوجد، none = يمكنه الطلب،
-  // pending = بانتظار الموافقة، rejected = مرفوض (يمكنه الطلب مجدداً)
+  // none = يمكنه طلب النقل، pending = بانتظار الموافقة، rejected = مرفوض
   String? transferState;
 
   SupabaseClient get db => Supabase.instance.client;
+
+  void say(String text, [String k = 'info']) {
+    message = text;
+    kind = k;
+  }
+
+  Color get statusColor {
+    switch (kind) {
+      case 'ok':
+        return Colors.green;
+      case 'warn':
+        return Colors.orange;
+      case 'error':
+        return Colors.red;
+      default:
+        return Colors.blueGrey;
+    }
+  }
+
+  IconData get statusIcon {
+    switch (kind) {
+      case 'ok':
+        return Icons.check_circle;
+      case 'warn':
+        return Icons.info;
+      case 'error':
+        return Icons.error;
+      default:
+        return Icons.badge;
+    }
+  }
+
+  // يتأكد أن الجلسة المحفوظة ما زالت صالحة على الخادم
+  Future<void> ensureSession() async {
+    if (db.auth.currentUser != null) {
+      try {
+        await db.auth.getUser();
+        return;
+      } catch (_) {
+        try {
+          await db.auth.signOut(scope: SignOutScope.local);
+        } catch (_) {}
+      }
+    }
+    await db.auth.signInAnonymously();
+  }
 
   Future<String?> readNumber(String path) async {
     final reader = TextRecognizer(script: TextRecognitionScript.latin);
@@ -53,49 +100,55 @@ class _StudentPortalState extends State<StudentPortal> {
     try {
       final found = await readNumber(shot.path);
       if (found == null) {
-        message = 'لم أقرأ الرقم الجامعي. صوّر البطاقة في ضوء جيد دون ظل.';
+        say('لم أقرأ الرقم الجامعي. صوّر البطاقة في ضوء جيد دون ظل.', 'warn');
         return;
       }
-      if (db.auth.currentUser == null) await db.auth.signInAnonymously();
+      await ensureSession();
       final data = await db.rpc('claim_card', params: {'p_no': found});
       switch (data['state']) {
         case 'new':
           number = found;
           photo = File(shot.path);
           askDetails = true;
-          message = 'الرقم $found غير مسجّل. اكتب بياناتك لإرسال طلب التسجيل.';
+          say('الرقم $found غير مسجّل. اكتب بياناتك لإرسال طلب التسجيل.');
         case 'taken':
           number = found;
           await loadTransferState();
         case 'pending':
-          message = 'طلبك ينتظر اعتماد الشؤون العلمية. صوّر البطاقة بعد الاعتماد.';
+          say('طلبك ينتظر اعتماد الشؤون العلمية. صوّر البطاقة بعد الاعتماد.',
+              'warn');
         default:
-          card = Map<String, dynamic>.from(data);
-          message = found;
+          if (data['qr'] == null || data['name'] == null) {
+            say('بطاقتك غير مكتملة البيانات. راجع الشؤون العلمية.', 'warn');
+          } else {
+            number = found;
+            card = Map<String, dynamic>.from(data);
+            say('تم التحقق من بطاقتك', 'ok');
+          }
       }
     } catch (e) {
-      message = 'تعذّر الاتصال. تأكد من الإنترنت ثم أعد المحاولة.\n$e';
+      say('تعذّر الاتصال. تأكد من الإنترنت ثم أعد المحاولة.\n$e', 'error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  // يقرأ حالة طلب النقل لهذه البطاقة من Supabase
+  // يقرأ حالة طلب النقل لهذه البطاقة
   Future<void> loadTransferState() async {
     final r = await db.rpc('transfer_status', params: {'p_no': number});
     final st = (r is Map ? r['state'] : r).toString();
     if (st == 'pending') {
       transferState = 'pending';
-      message = 'طلب نقل البطاقة ينتظر موافقة الشؤون العلمية. '
-          'بعد الموافقة صوّر البطاقة مرة أخرى.';
+      say('طلب نقل البطاقة ينتظر موافقة الشؤون العلمية. '
+          'بعد الموافقة صوّر البطاقة مرة أخرى.', 'warn');
     } else if (st == 'rejected') {
       transferState = 'rejected';
-      message = 'رُفض طلب النقل السابق. يمكنك إرسال طلب جديد '
-          'أو مراجعة الشؤون العلمية.';
+      say('رُفض طلب النقل السابق. يمكنك إرسال طلب جديد '
+          'أو مراجعة الشؤون العلمية.', 'error');
     } else {
       transferState = 'none';
-      message = 'هذه البطاقة مربوطة بهاتف آخر. '
-          'إن غيّرت هاتفك يمكنك طلب نقلها إلى هذا الهاتف.';
+      say('هذه البطاقة مربوطة بهاتف آخر. '
+          'إن غيّرت هاتفك يمكنك طلب نقلها إلى هذا الهاتف.', 'warn');
     }
   }
 
@@ -110,7 +163,7 @@ class _StudentPortalState extends State<StudentPortal> {
   // إرسال طلب نقل البطاقة إلى هذا الهاتف
   Future<void> sendTransfer() async {
     if (selfie == null) {
-      setState(() => message = 'التقط صورة شخصية (سيلفي) أولاً.');
+      setState(() => say('التقط صورة شخصية (سيلفي) أولاً.', 'warn'));
       return;
     }
     setState(() => busy = true);
@@ -123,33 +176,31 @@ class _StudentPortalState extends State<StudentPortal> {
       switch (r['state']) {
         case 'requested':
           transferState = 'pending';
-          message = 'تم إرسال طلب النقل. بعد موافقة الشؤون العلمية '
-              'صوّر البطاقة مرة أخرى ليظهر رمزك.';
+          say('تم إرسال طلب النقل. بعد موافقة الشؤون العلمية '
+              'صوّر البطاقة مرة أخرى ليظهر رمزك.', 'ok');
         case 'limited':
-          message = 'تجاوزت الحد المسموح لطلبات النقل اليوم. '
-              'حاول غداً أو راجع الشؤون العلمية.';
+          say('تجاوزت الحد المسموح لطلبات النقل اليوم. '
+              'حاول غداً أو راجع الشؤون العلمية.', 'warn');
         case 'not_needed':
           transferState = null;
-          message = 'البطاقة مربوطة بهذا الهاتف أصلاً. صوّرها مرة أخرى.';
+          say('البطاقة مربوطة بهذا الهاتف أصلاً. صوّرها مرة أخرى.', 'ok');
         default:
-          message = 'تعذّر إرسال الطلب: بطاقة غير معروفة.';
+          say('تعذّر إرسال الطلب: بطاقة غير معروفة.', 'error');
       }
     } catch (e) {
-      message = 'تعذّر الإرسال: $e';
+      say('تعذّر الإرسال: $e', 'error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  // ===== الجزء الثاني: إن انقطع اللصق، ابدأ الجزء الثاني من هنا =====
-
   Future<void> submit() async {
     if (name.text.trim().length < 6) {
-      setState(() => message = 'اكتب اسمك كاملاً كما في البطاقة.');
+      setState(() => say('اكتب اسمك كاملاً كما في البطاقة.', 'warn'));
       return;
     }
     if (selfie == null) {
-      setState(() => message = 'التقط صورة شخصية (سيلفي) أولاً.');
+      setState(() => say('التقط صورة شخصية (سيلفي) أولاً.', 'warn'));
       return;
     }
     setState(() => busy = true);
@@ -168,12 +219,111 @@ class _StudentPortalState extends State<StudentPortal> {
         'p_selfie': selfiePath,
       });
       askDetails = false;
-      message = 'تم إرسال طلبك. بعد اعتماد الشؤون العلمية صوّر بطاقتك مرة أخرى ليظهر رمزك.';
+      say('تم إرسال طلبك. بعد اعتماد الشؤون العلمية '
+          'صوّر بطاقتك مرة أخرى ليظهر رمزك.', 'ok');
     } catch (e) {
-      message = 'تعذّر الإرسال: $e';
+      say('تعذّر الإرسال: $e', 'error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  // ===== الجزء الثاني: ابدأ لصقه من هنا =====  Widget selfieButton() {
+    return OutlinedButton.icon(
+      onPressed: busy ? null : pickSelfie,
+      icon: Icon(selfie == null ? Icons.face : Icons.check_circle),
+      label: Text(selfie == null
+          ? 'التقاط صورة شخصية (سيلفي)'
+          : 'تم الالتقاط، اضغط لإعادتها'),
+    );
+  }
+
+  Widget statusBox() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: statusColor.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: statusColor.withOpacity(0.5)),
+      ),
+      child: Row(children: [
+        Icon(statusIcon, color: statusColor),
+        const SizedBox(width: 10),
+        Expanded(child: Text(message)),
+      ]),
+    );
+  }
+
+  Widget cardView() {
+    return Card(
+      elevation: 3,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(children: [
+          QrImageView(
+              data: card!['qr'].toString(),
+              size: 220,
+              backgroundColor: Colors.white),
+          const SizedBox(height: 12),
+          Text('${card!['name'] ?? ''}',
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          if ('${card!['department'] ?? ''}'.isNotEmpty)
+            Text('${card!['department']}'),
+          const SizedBox(height: 4),
+          Text(number, style: const TextStyle(color: Colors.grey)),
+        ]),
+      ),
+    );
+  }
+
+  Widget registerForm() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('طلب تسجيل بطاقة جديدة',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          TextField(
+              controller: name,
+              decoration:
+                  const InputDecoration(labelText: 'الاسم كما في البطاقة')),
+          TextField(
+              controller: dept,
+              decoration: const InputDecoration(labelText: 'القسم')),
+          const SizedBox(height: 12),
+          selfieButton(),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+              onPressed: busy ? null : submit,
+              icon: const Icon(Icons.send),
+              label: const Text('إرسال طلب التسجيل')),
+        ]),
+      ),
+    );
+  }
+
+  Widget transferForm() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('نقل البطاقة إلى هذا الهاتف',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          const Text('التقط سيلفي ثم أرسل الطلب، وستراجعه الشؤون العلمية.'),
+          const SizedBox(height: 12),
+          selfieButton(),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+              onPressed: busy ? null : sendTransfer,
+              icon: const Icon(Icons.phonelink_setup),
+              label: const Text('إرسال طلب النقل')),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -182,60 +332,45 @@ class _StudentPortalState extends State<StudentPortal> {
         transferState == 'none' || transferState == 'rejected';
     return Scaffold(
       appBar: AppBar(title: const Text('بطاقتي الجامعية')),
-      body: Center(
+      body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(children: [
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (card != null) ...[
-              QrImageView(
-                  data: card!['qr'], size: 240, backgroundColor: Colors.white),
+              cardView(),
               const SizedBox(height: 16),
-              Text(card!['name'], style: const TextStyle(fontSize: 20)),
-              Text(card!['department'] ?? ''),
             ],
+            statusBox(),
             const SizedBox(height: 16),
-            Text(message, textAlign: TextAlign.center),
             if (askDetails) ...[
-              TextField(
-                  controller: name,
-                  decoration:
-                      const InputDecoration(labelText: 'الاسم كما في البطاقة')),
-              TextField(
-                  controller: dept,
-                  decoration: const InputDecoration(labelText: 'القسم')),
+              registerForm(),
               const SizedBox(height: 16),
-              OutlinedButton.icon(
-                  onPressed: busy ? null : pickSelfie,
-                  icon: Icon(selfie == null ? Icons.face : Icons.check_circle),
-                  label: Text(selfie == null
-                      ? 'التقاط صورة شخصية (سيلفي)'
-                      : 'تم التقاط الصورة، اضغط لإعادتها')),
-              const SizedBox(height: 16),
-              FilledButton(
-                  onPressed: busy ? null : submit,
-                  child: const Text('إرسال طلب التسجيل')),
             ],
             if (canRequestTransfer) ...[
+              transferForm(),
               const SizedBox(height: 16),
-              OutlinedButton.icon(
-                  onPressed: busy ? null : pickSelfie,
-                  icon: Icon(selfie == null ? Icons.face : Icons.check_circle),
-                  label: Text(selfie == null
-                      ? 'التقاط صورة شخصية (سيلفي)'
-                      : 'تم التقاط الصورة، اضغط لإعادتها')),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                  onPressed: busy ? null : sendTransfer,
-                  icon: const Icon(Icons.phonelink_setup),
-                  label: const Text('طلب نقل البطاقة إلى هذا الهاتف')),
             ],
-            const SizedBox(height: 24),
-            busy
-                ? const CircularProgressIndicator()
-                : OutlinedButton.icon(
-                    onPressed: scan,
-                    icon: const Icon(Icons.photo_camera),
-                    label: const Text('تصوير البطاقة')),
+            if (busy)
+              const Center(child: CircularProgressIndicator())
+            else
+              FilledButton.icon(
+                  onPressed: scan,
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16)),
+                  icon: const Icon(Icons.photo_camera),
+                  label: const Text('تصوير البطاقة',
+                      style: TextStyle(fontSize: 16))),
+            const SizedBox(height: 8),
+            // احذف هذه الكتلة (TextButton) إن لم تنشئ account_screen.dart
+            TextButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const AccountScreen())),
+                icon: const Icon(Icons.manage_accounts),
+                label: const Text('حسابي (ربط بريد / تسجيل دخول)')),
           ]),
         ),
       ),
